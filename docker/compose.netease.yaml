@@ -1,0 +1,47 @@
+# docker/compose.netease.yaml
+# 呜哇～这是给 Folia Docker 栈用的覆盖文件 desu！（｀・ω・´）把它和 Folia 的 deploy/docker/compose.yaml 放在同一个目录，
+# 然后一起启动就好啦：
+#
+#   docker compose -f compose.yaml -f compose.netease.yaml up -d
+#
+# 它做两件事喵：
+#   1. 加一个 netease-api 服务（本仓库的镜像：上游 API + /_folia/web.mjs）；
+#   2. 告诉 gateway 把 /netease/ 反代给它（FOLIA_EXTRA_SOURCES），网页版就会从 /netease/_folia/web.mjs 加载模块、向 /netease 发请求！
+#
+# 注意注意（＞﹏＜）：
+#   - Folia 的 gateway 自己已经占着 /netease/（栈里还带着网易云后端）的话，它会拒绝这个 id，那就继续用栈里自带的好啦。
+#   - 前辈自己还接了别的音源后端的话，FOLIA_EXTRA_SOURCES 要写全：这里的值会盖掉 .env 里的，逗号隔开一起写进来就好～
+#   - FOLIUM_NETEASE_VERSION 不写就是 latest；想钉版本就写成 Release 的版本号（比如 1.0.0）desu。
+
+services:
+  netease-api:
+    image: ghcr.io/irtrdr/folium-netease-api:${FOLIUM_NETEASE_VERSION:-latest}
+    restart: unless-stopped
+    read_only: true
+    environment:
+      HOST: 0.0.0.0
+      PORT: "3000"
+      FOLIA_FORWARD_CLIENT_IP: ${FOLIA_FORWARD_CLIENT_IP:-false}
+      ENABLE_GENERAL_UNBLOCK: ${ENABLE_GENERAL_UNBLOCK:-false}
+    expose:
+      - "3000"
+    tmpfs:
+      - /tmp
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 20s
+      timeout: 5s
+      retries: 15
+      start_period: 30s
+    networks:
+      - folia-internal
+      - folia-egress
+    security_opt:
+      - no-new-privileges:true
+
+  gateway:
+    environment:
+      FOLIA_EXTRA_SOURCES: netease=http://netease-api:3000
+    depends_on:
+      netease-api:
+        condition: service_healthy

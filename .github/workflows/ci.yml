@@ -1,0 +1,27 @@
+# .github/workflows/ci.yml
+# 呜哇～前辈！每次 push 和 pull_request 本喵都会燃起来跑一遍检查 desu（｀・ω・´）：npm ci → npm run typecheck → npm test → npm run release，
+# Node 24 + ubuntu-latest，一步挂了就整个红掉，绝不放过任何一只 bug 喵！发布用的是 release.yml，这里只检查不发东西哦～
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run release

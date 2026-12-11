@@ -1,0 +1,9 @@
+{
+  "name": "folium-netease-api",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Docker 镜像里的网易云 API：和桌面包同一个上游版本（仓库根 package.json 钉的那个），升级时两处一起改。",
+  "dependencies": {
+    "@neteasecloudmusicapienhanced/api": "4.41.1"
+  }
+}

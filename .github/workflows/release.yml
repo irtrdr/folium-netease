@@ -1,0 +1,71 @@
+# .github/workflows/release.yml
+# 推 v<版本> 的 tag 时发布：桌面包 folium-netease-<版本>.zip 和网页版模块 web.mjs 进 GitHub Release（Awesome-Folia 从 Release
+# 直装认 <id>-<版本>.zip 这个名字），Docker 镜像推到 ghcr.io/<owner>/folium-netease-api（<版本> 与 latest）。
+# tag 的版本必须和 netease/mod.json 的 version 一致。
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Check the version
+        id: version
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          manifest="$(node -p "require('./netease/mod.json').version")"
+          if [ "$version" != "$manifest" ]; then
+            echo "tag $GITHUB_REF_NAME does not match netease/mod.json version $manifest" >&2
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run release
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            "dist-packs/folium-netease-${{ steps.version.outputs.version }}.zip" \
+            dist/web/web.mjs \
+            --title "$GITHUB_REF_NAME" --generate-notes
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Image name
+        id: image
+        run: echo "name=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/folium-netease-api" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile
+          push: true
+          platforms: linux/amd64,linux/arm64
+          tags: |
+            ${{ steps.image.outputs.name }}:${{ steps.version.outputs.version }}
+            ${{ steps.image.outputs.name }}:latest

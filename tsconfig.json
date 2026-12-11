@@ -1,0 +1,23 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "types": ["node"],
+    "strict": true,
+    "isolatedModules": true,
+    "verbatimModuleSyntax": true,
+    "moduleDetection": "force",
+    "skipLibCheck": true,
+    "allowImportingTsExtensions": true,
+    "noEmit": true,
+    "paths": {
+      "@folia/folium": ["./types/folium.d.ts"],
+      "@folia/folium-source-kit": ["./kit/src/index.ts"],
+      "@folia/source-deps": ["./types/sourceDeps.d.ts"],
+      "virtual:folia-web-package": ["./types/webPackage.d.ts"]
+    }
+  },
+  "include": ["netease/core/**/*", "netease/client/**/*", "netease/main/**/*", "netease/web/**/*", "kit/src/**/*", "test/**/*", "vitest.config.ts"]
+}
