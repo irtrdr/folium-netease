@@ -24,6 +24,23 @@
         "name": "Ổ đĩa đám mây",
         "description": "Ổ đĩa NetEase Cloud Music"
     },
+    "heartbeat": {
+        "order": "Phát theo thứ tự",
+        "shuffle": "Phát ngẫu nhiên",
+        "one": "Lặp lại một bài",
+        "cycle": "Chuyển chế độ phát NetEase",
+        "signIn": "Đăng nhập NetEase Cloud Music để sử dụng Nhịp tim.",
+        "modeHint": "{{current}}. Chuyển sang {{next}}",
+        "switchFailed": "Không thể chuyển chế độ. Hãy thử lại sau khi chuyển bài.",
+        "expired": "Hàng đợi trước quá dài hoặc đã hết hạn. Đã thoát Nhịp tim. Nhạc sẽ dừng sau bài này.",
+        "orderFailed": "Không thể khôi phục thứ tự ban đầu của hàng đợi.",
+        "station": "Nhịp tim",
+        "name": "Nhịp tim",
+        "description": "Bắt đầu với một bài hát yêu thích rồi nghe các bài do NetEase đề xuất.",
+        "emptyLikes": "Hãy thích một bài hát có thể phát trên NetEase để bắt đầu chế độ Nhịp tim.",
+        "emptyRecommendations": "Chưa có đề xuất Nhịp tim mới. Hãy thử lại sau.",
+        "failed": "Không tải được bài hát cho chế độ Nhịp tim. Hãy kiểm tra trạng thái đăng nhập NetEase và kết nối mạng."
+    },
     "fm": {
         "mode": {
             "DEFAULT": "Mặc định",

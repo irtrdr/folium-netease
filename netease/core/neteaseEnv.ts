@@ -18,6 +18,8 @@ export interface NeteaseWebEnv {
     apiBase: string;
 }
 
+export type RadioPlayback = { current: string | null; first: string | null; last: string | null };
+
 /** What createSource is handed: the desktop client's env, and on the web the web build's pieces. */
 export interface NeteaseSourceEnv {
     modId: string;
@@ -32,6 +34,10 @@ export interface NeteaseSourceEnv {
     pageStore(sourceId: string): FoliumSourcePageStore;
     /** Tells the listener something unasked (handle.notify, once the source is registered); left out in tests. */
     notify?(notice: FoliumSourceNotice): void;
+    /** Desktop only. Source-local ids, with the ends of an FM queue when one is on air. */
+    radioPlayback?(): RadioPlayback | undefined;
+    /** Desktop only. Wait for this batch to reach the FM queue before offering an exit. */
+    radioBatch?(ids: string[], heartbeat: boolean): void;
     /** The web build: the API at a configured address instead of the main entry's embedded one. */
     web?: NeteaseWebEnv;
 }

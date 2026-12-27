@@ -135,7 +135,7 @@ export const NETEASE_ONLINE_REQUEST_LIMIT_MS = 60_000;
  * 给一个请求加上 `limitMs` 的时限（宿主 failure/onlineRequestLimit.ts 的同一个做法）。`run` 拿到的 signal 交给 fetch：
  * 到点时请求被中止，以 network 的错失败。在时限内有了结果的，成功和失败都原样交出去。
  */
-const withOnlineRequestLimit = <T>(run: (signal: AbortSignal) => Promise<T>, limitMs: number): Promise<T> => {
+export const withOnlineRequestLimit = <T>(run: (signal: AbortSignal) => Promise<T>, limitMs: number): Promise<T> => {
     const controller = new AbortController();
     return new Promise<T>((resolve, reject) => {
         const timer = setTimeout(() => {
@@ -537,7 +537,8 @@ const normalizeSongResult = (value: unknown): NeteaseSong => {
 
     return {
         id: Number(base?.id ?? raw?.id ?? 0),
-        name: base?.name || raw?.songName || raw?.fileName || 'Unknown Song',
+        // Leave an absent title distinguishable from a track literally named "Unknown Song".
+        name: base?.name || raw?.songName || raw?.fileName || '',
         artists,
         album: {
             id: albumId,
@@ -677,9 +678,12 @@ const normalizeUnavailableSongReplacement = (response: any): UnavailableSongRepl
     };
 };
 
-const getSongDetail = async (ids: number[] | number) => {
+// How many ids one `/song/detail` request carries.
+export const NETEASE_SONG_DETAIL_BATCH = 50;
+
+const getSongDetail = async (ids: number[] | number, signal?: AbortSignal) => {
     const idParam = Array.isArray(ids) ? ids.join(',') : String(ids);
-    const res = await fetchWithCreds(`/song/detail?ids=${idParam}`);
+    const res = await fetchWithCreds(`/song/detail?ids=${idParam}`, { signal });
     res.songs = mergeSongsWithPrivileges(res.songs, res.privileges);
     return res;
 };
@@ -849,8 +853,8 @@ export const neteaseApi = {
         return res;
     },
 
-    getUserAccount: async () => {
-        const res = await fetchWithCreds(`/user/account`);
+    getUserAccount: async (signal?: AbortSignal) => {
+        const res = await fetchWithCreds(`/user/account`, { signal });
         if (res.profile) {
             res.profile.avatarUrl = toHttps(res.profile.avatarUrl);
             res.profile.backgroundUrl = toHttps(res.profile.backgroundUrl);
@@ -893,8 +897,8 @@ export const neteaseApi = {
         return fetchWithCreds(`/likelist?uid=${uid}&timestamp=${Date.now()}`);
     },
 
-    getUserPlaylists: async (uid: number, limit = 50, offset = 0) => {
-        const res = await fetchWithCreds(`/user/playlist?uid=${uid}&limit=${limit}&offset=${offset}`);
+    getUserPlaylists: async (uid: number, limit = 50, offset = 0, signal?: AbortSignal) => {
+        const res = await fetchWithCreds(`/user/playlist?uid=${uid}&limit=${limit}&offset=${offset}`, { signal });
         if (res.playlist) {
             res.playlist.forEach((p: any) => {
                 p.coverImgUrl = toHttps(p.coverImgUrl);
@@ -912,7 +916,7 @@ export const neteaseApi = {
     },
 
     getPlaylistDetail: async (id: number) => {
-        const res = await fetchWithCreds(`/playlist/detail?id=${id}`);
+        const res = await fetchWithCreds(`/playlist/detail?id=${id}`, {}, 'online');
         if (res.playlist) {
             res.playlist.coverImgUrl = toHttps(res.playlist.coverImgUrl);
             if (res.playlist.creator) res.playlist.creator.avatarUrl = toHttps(res.playlist.creator.avatarUrl);
@@ -939,8 +943,8 @@ export const neteaseApi = {
         return res;
     },
 
-    getSongDetail: async (ids: number[] | number) => {
-        return getSongDetail(ids);
+    getSongDetail: async (ids: number[] | number, signal?: AbortSignal) => {
+        return getSongDetail(ids, signal);
     },
 
     getFavoriteAlbums: async (limit = 25, offset = 0) => {
@@ -1112,6 +1116,14 @@ export const neteaseApi = {
             console.warn('[Netease] personal fm mode request failed, falling back', { mode, ...errorFields(error) });
         }
         return fetchDefaultFm();
+    },
+
+    // The backend defaults to a single recommendation. Request a batch for the FM queue.
+    getHeartbeatSongs: async (id: number, pid: number, sid: number) => {
+        const query = new URLSearchParams({
+            id: String(id), pid: String(pid), sid: String(sid), count: '10', timestamp: String(Date.now()),
+        });
+        return fetchWithCreds(`/playmode/intelligence/list?${query}`, {}, 'online');
     },
 
     getDailyRecommendedSongs: async (afresh = false) => {

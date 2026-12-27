@@ -24,6 +24,23 @@
         "name": "Cloud Drive",
         "description": "NetEase Cloud Music Drive"
     },
+    "heartbeat": {
+        "order": "Play in order",
+        "shuffle": "Shuffle",
+        "one": "Repeat one",
+        "cycle": "Cycle NetEase playback mode",
+        "signIn": "Sign in to NetEase Cloud Music to use Heartbeat.",
+        "modeHint": "{{current}}. Switch to {{next}}",
+        "switchFailed": "Could not switch modes. Try again after the track changes.",
+        "expired": "The previous queue was too long or expired. Heartbeat ended. Playback will stop after this song.",
+        "orderFailed": "Could not restore the original queue order.",
+        "station": "Heartbeat",
+        "name": "Heartbeat",
+        "description": "Start with a liked song, then hear recommendations from NetEase.",
+        "emptyLikes": "Like a playable song on NetEase to start Heartbeat.",
+        "emptyRecommendations": "No new Heartbeat recommendations. Try again later.",
+        "failed": "Heartbeat could not load songs. Check your NetEase sign-in and network connection."
+    },
     "fm": {
         "mode": {
             "DEFAULT": "Default",

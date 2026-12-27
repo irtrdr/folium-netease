@@ -24,6 +24,23 @@
         "name": "Cloud Drive",
         "description": "NetEase Cloud Music Drive"
     },
+    "heartbeat": {
+        "order": "Putar berurutan",
+        "shuffle": "Acak",
+        "one": "Ulangi satu lagu",
+        "cycle": "Ganti mode pemutaran NetEase",
+        "signIn": "Masuk ke NetEase Cloud Music untuk menggunakan Heartbeat.",
+        "modeHint": "{{current}}. Ganti ke {{next}}",
+        "switchFailed": "Tidak dapat berganti mode. Coba lagi setelah lagu berganti.",
+        "expired": "Antrean sebelumnya terlalu panjang atau kedaluwarsa. Heartbeat berakhir. Pemutaran berhenti setelah lagu ini.",
+        "orderFailed": "Urutan antrean semula tidak dapat dipulihkan.",
+        "station": "Heartbeat",
+        "name": "Heartbeat",
+        "description": "Mulai dengan lagu yang Anda sukai, lalu dengarkan rekomendasi NetEase.",
+        "emptyLikes": "Sukai lagu yang dapat diputar di NetEase untuk memulai Heartbeat.",
+        "emptyRecommendations": "Belum ada rekomendasi Heartbeat baru. Coba lagi nanti.",
+        "failed": "Heartbeat gagal memuat lagu. Periksa status masuk NetEase dan koneksi internet Anda."
+    },
     "fm": {
         "mode": {
             "DEFAULT": "Bawaan",

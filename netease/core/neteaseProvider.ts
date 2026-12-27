@@ -12,6 +12,7 @@ import type {
 } from '@folia/folium';
 import { errorFields } from '@folia/folium-source-kit';
 import {
+    NETEASE_SONG_DETAIL_BATCH,
     NeteaseLoginHttpError,
     httpErrorStatusOf,
     neteaseApi,
@@ -29,6 +30,7 @@ import { createNeteaseExplore } from './neteaseExplore';
 import { neteaseRaw } from './neteaseRaw';
 import { neteaseCovers } from './neteaseCovers';
 import { neteaseFmCatalog } from './neteaseFmCatalog';
+import { HEARTBEAT_STATION, heartbeatCard, heartbeatCatalog, heartbeatSongs, queueHeartbeat, resetHeartbeat } from './neteaseHeartbeat';
 import { canRunNeteaseSelfCheck, runNeteaseSelfCheck } from './neteaseSelfCheck';
 
 // netease/core/neteaseProvider.ts
@@ -44,8 +46,7 @@ export const toNeteaseId = (id: string | number): number => {
     return numericId;
 };
 
-// How many ids one `/song/detail` request of `songs@1.getSongs` carries.
-export const NETEASE_SONG_DETAIL_BATCH = 50;
+export { NETEASE_SONG_DETAIL_BATCH };
 
 const mapQuality = (quality: FoliumSourceAudioQuality): string => {
     if (quality === 'standard') return 'standard';
@@ -227,7 +228,7 @@ export const normalizeNeteaseSong = (raw: unknown): FoliumSourceSong => {
     const albumName = song.album.name || '';
     return {
         id: String(song.id),
-        title: song.name,
+        title: song.name || 'Unknown Song',
         artists: song.artists.map(artist => namedRef(artist.id, artist.name)),
         album: {
             ...namedRef(song.album.id, albumName),
@@ -308,6 +309,7 @@ const listeningRankCollection = (user: FoliumSourceUser, range: ListeningRankRan
 // The sign-in is the cookie the page store keeps (neteaseEnv.ts). It goes at once. This function and checkLogin are the
 // only writers of `cookie`.
 const dropNeteaseSignIn = (): void => {
+    resetHeartbeat();
     neteaseEnv().pageStore('netease').set('cookie', null);
 };
 
@@ -463,6 +465,8 @@ const pageOf = <T>(items: T[], offset: number, hasMore: boolean, total?: number)
 });
 
 const idOf = (value: string | { id: string }): string => (typeof value === 'object' ? value.id : value);
+
+export const createHeartbeatFeed = () => queueHeartbeat(isOwnNeteaseLikedPlaylist, normalizeNeteaseSong);
 
 /** The source (`netease`). */
 export const createNeteaseSource = (): FoliumSourceDef => {
@@ -705,6 +709,7 @@ export const createNeteaseSource = (): FoliumSourceDef => {
                         case 802: return { state: 'scanned' };
                         case 803:
                             if (typeof response?.cookie === 'string' && response.cookie) {
+                                resetHeartbeat();
                                 neteaseEnv().pageStore('netease').set('cookie', String(asAnswer(response).cookie));
                             }
                             return { state: 'confirmed' };
@@ -860,8 +865,8 @@ export const createNeteaseSource = (): FoliumSourceDef => {
             'recommendations@1': {
                 // The personal FM takes NetEase's modes and scenes: the host hands the stored pick when none is asked.
                 personalFmModes: true,
-                // NetEase has no extra radios, so a station is none of its own.
                 getPersonalFmCatalog(station) {
+                    if (station === HEARTBEAT_STATION) return Promise.resolve(heartbeatCatalog());
                     if (station) return Promise.reject(neteaseError('unsupported', 'NetEase has no such station'));
                     return Promise.resolve(neteaseFmCatalog());
                 },
@@ -870,12 +875,29 @@ export const createNeteaseSource = (): FoliumSourceDef => {
                     return songsIn(response.songs);
                 },
                 async getPersonalFm(options) {
-                    const response = await neteaseApi.getPersonalFm(options ? { mode: options.mode, submode: options.submode ?? null } : undefined);
-                    return songsIn(response.data);
+                    const env = neteaseEnv();
+                    const heartbeat = options?.station === HEARTBEAT_STATION;
+                    if (options?.station && !heartbeat) throw neteaseError('unsupported', 'NetEase has no such station');
+                    const songs = heartbeat
+                        ? await heartbeatSongs(isOwnNeteaseLikedPlaylist, normalizeNeteaseSong)
+                        : songsIn((await neteaseApi.getPersonalFm(options ? { mode: options.mode, submode: options.submode ?? null } : undefined)).data);
+                    if (songs.length) env.radioBatch?.(songs.map(song => song.id), heartbeat);
+                    return songs;
                 },
                 async getRecommendedCollections(limit) {
-                    const response = await neteaseApi.getPersonalizedPlaylists(limit);
-                    return collectionsIn(response.result);
+                    // A missing station must not hide the playlists, or vice versa.
+                    const signIn = readNeteaseCookie();
+                    const [personalized, station] = await Promise.allSettled([
+                        neteaseApi.getPersonalizedPlaylists(limit), heartbeatCard(isOwnNeteaseLikedPlaylist),
+                    ]);
+                    if (signIn !== readNeteaseCookie()) return [];
+                    const card = station.status === 'fulfilled' ? station.value : null;
+                    if (personalized.status === 'rejected') {
+                        if (card) return [card];
+                        throw personalized.reason;
+                    }
+                    const playlists = collectionsIn(personalized.value.result);
+                    return card ? [card, ...playlists].slice(0, limit) : playlists;
                 },
                 async getHistoryEntries() {
                     const response = await neteaseApi.getDailyRecommendationHistoryDates();
@@ -958,6 +980,7 @@ export const createNeteaseSource = (): FoliumSourceDef => {
 
 /** What the module keeps between requests: dropped when the source is made again or stops. */
 export const resetNeteaseProviderRuntimeCache = (): void => {
+    resetHeartbeat();
     neteaseChorusRangesCache.clear();
     cookieAskedWith = null;
     lastLoginStatusCheck = null;

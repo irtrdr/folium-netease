@@ -24,6 +24,23 @@
         "name": "云盘",
         "description": "网易云音乐云盘"
     },
+    "heartbeat": {
+        "order": "顺序播放",
+        "shuffle": "随机播放",
+        "one": "单曲循环",
+        "cycle": "切换网易云播放模式",
+        "signIn": "请先登录网易云音乐，再切换到心动模式。",
+        "modeHint": "{{current}}，点击切换到{{next}}",
+        "switchFailed": "暂时无法切换播放模式，请在切歌完成后再试。",
+        "expired": "原队列过长或歌曲引用已失效。已退出心动模式，当前歌曲播完后停止。",
+        "orderFailed": "队列已变更，无法还原原有顺序。",
+        "station": "心动",
+        "name": "心动模式",
+        "description": "从我喜欢的音乐出发，接着听网易云推荐的歌。",
+        "emptyLikes": "请先在网易云喜欢一首可以播放的歌。",
+        "emptyRecommendations": "心动模式暂时没有新推荐，请稍后再试。",
+        "failed": "心动模式取歌失败，请检查网易云登录状态和网络连接。"
+    },
     "fm": {
         "mode": {
             "DEFAULT": "默认",

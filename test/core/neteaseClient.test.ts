@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { FoliumSourceDef } from '@folia/folium';
+import { capabilityOf } from '../helpers/neteaseSource';
 
 // test/core\neteaseClient.test.ts
 // 网易云音乐音源模组的 client 入口（netease/client/index.ts）：folium 是替身。钉住的是
@@ -39,7 +40,7 @@ const fakeFolium = (): FakeFolium => {
         sources: {
             register: (def: FoliumSourceDef) => {
                 defs.push(def);
-                return { notify: () => undefined, unregister: () => undefined };
+                return { id: 'netease', notify: () => undefined, unregister: () => undefined };
             },
             error: (code: string, message: string) => Object.assign(new Error(message), { code }),
             pageStore: (sourceId: string) => {
@@ -62,11 +63,164 @@ const fakeFolium = (): FakeFolium => {
 const searchOf = (def: FoliumSourceDef) => (def.capabilities['search@1'] as { searchSongs: (query: string, limit: number, offset: number) => Promise<unknown> });
 
 afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
 });
 
 describe('NetEase client entry', () => {
+    it('a new launch from another playlist supersedes a pending refill for the same account', async () => {
+        vi.resetModules();
+        const { default: activate } = await import('../../netease/client/index');
+        const fake = fakeFolium();
+        fake.page.set('cookie', 'fixture-session');
+        const item = (id: number) => ({ song: { id: String(id), source: 'netease' } });
+        const song = (id: number) => ({ id, name: `Track ${id}` });
+        let current = 10;
+        let fm = false;
+        let release!: () => void;
+        const delayed = new Promise<void>(resolve => { release = resolve; });
+        const requested: string[] = [];
+        const playback = {
+            getState: () => item(current),
+            getQueue: ({ offset }: { offset: number }) => ({
+                version: String(current), length: 2, kind: fm ? 'fm' : 'queue', items: [item(current + offset)],
+            }),
+        };
+        vi.stubGlobal('fetch', async (input: string) => {
+            const url = new URL(input);
+            switch (url.pathname) {
+                case '/user/account': return Response.json({ code: 200, profile: { userId: 7 } });
+                case '/user/playlist': return Response.json({ code: 200, playlist: [{ id: 1, specialType: 5, userId: 7 }] });
+                case '/playlist/detail': return Response.json({ code: 200, playlist: { tracks: [song(10),song(20)] } });
+                case '/playmode/intelligence/list': {
+                    const id = url.searchParams.get('id')!;
+                    requested.push(id);
+                    if (id === '11') await delayed;
+                    return Response.json({ code: 200, data: [{ songInfo: song(Number(id) + 1) }] });
+                }
+                default: throw new Error(`Unexpected call to ${url.pathname}`);
+            }
+        });
+        const dispose = activate(Object.assign({}, fake.folium, { playback }) as never);
+        const station = () => capabilityOf(fake.defs[0], 'recommendations@1').getPersonalFm!({ station: 'heartbeat' });
+        await station();
+        fm = true;
+        const old = station();
+        await vi.waitFor(() => expect(requested).toEqual(['10','11']));
+        fm = false;
+        current = 20;
+        const fresh = station();
+        release();
+        expect(await fresh).toMatchObject([{ id: '20' }, { id: '21' }]);
+        expect(await old).toEqual([]);
+        fm = true;
+        expect(await station()).toMatchObject([{ id: '22' }]);
+        dispose();
+    });
+
+    it('retries a stalled song lookup and reoffers a prefetched batch the host never queued', async () => {
+        vi.useFakeTimers();
+        vi.resetModules();
+        const { default: activate } = await import('../../netease/client/index');
+        const fake = fakeFolium();
+        fake.page.set('cookie', 'fixture-session');
+        const song = (id: number) => ({ id, name: `Track ${id}` });
+        const item = (id: number) => ({ song: { id: String(id), source: 'netease' } });
+        let fm = false;
+        let lookups = 0;
+        const playback = {
+            getState: () => item(10),
+            getQueue: ({ offset }: { offset: number }) => ({
+                version: 'unchanged', length: 2, kind: fm ? 'fm' : 'queue', items: [item(offset === 0 ? 10 : 11)],
+            }),
+        };
+        vi.stubGlobal('fetch', async (input: string) => {
+            const url = new URL(input);
+            switch (url.pathname) {
+                case '/user/account': return Response.json({ code: 200, profile: { userId: 7 } });
+                case '/user/playlist': return Response.json({ code: 200, playlist: [{ id: 1, specialType: 5, userId: 7 }] });
+                case '/playlist/detail': return Response.json({ code: 200, playlist: { tracks: [], trackIds: [{ id: 10 }] } });
+                case '/song/detail':
+                    if (++lookups === 1) return new Promise(() => {});
+                    return Response.json({ code: 200, songs: [song(10)] });
+                case '/playmode/intelligence/list':
+                    return Response.json({ code: 200, data: [{ songInfo: song(fm ? 12 : 11) }] });
+                default: throw new Error(`Unexpected call to ${url.pathname}`);
+            }
+        });
+        const dispose = activate(Object.assign({}, fake.folium, { playback }) as never);
+        const station = () => capabilityOf(fake.defs[0], 'recommendations@1').getPersonalFm!({ station: 'heartbeat' });
+        const first = station().then(() => 'played', error => error.code);
+        await vi.advanceTimersByTimeAsync(60001);
+        expect(await Promise.race([first, Promise.resolve('stalled')])).toBe('network');
+        expect(await station()).toMatchObject([{ id: '10' }, { id: '11' }]);
+        fm = true;
+        expect(await station()).toMatchObject([{ id: '12' }]);
+        // A track change discarded the lookahead, so the real queue still ends at 11.
+        expect(await station()).toMatchObject([{ id: '12' }]);
+        dispose();
+    });
+
+    it('seeds Heartbeat with a playing like, continues from the actual FM queue, then starts fresh outside FM', async () => {
+        vi.resetModules();
+        const { default: activate } = await import('../../netease/client/index');
+        const fake = fakeFolium();
+        fake.page.set('cookie', 'test-session');
+        const calls: URL[] = [];
+        let detailCode = 200;
+        const song = (id: number) => ({ id, name: `Song ${id}` });
+        let current = { id: '44', source: 'netease' };
+        let fmQueue: string[] = [];
+        const playback = {
+            getState: () => ({ song: current }),
+            getQueue: ({ offset, limit }: { offset: number; limit: number }) => ({
+                version: 'test', length: fmQueue.length, kind: fmQueue.length ? 'fm' : 'queue',
+                items: fmQueue.slice(offset, offset + limit).map(id => ({ song: { source: 'netease', id } })),
+            }),
+        };
+        vi.stubGlobal('fetch', vi.fn(async (input: string) => {
+            const url = new URL(input);
+            switch (url.pathname) {
+                case '/user/account': return Response.json({ code: 200, profile: { userId: 8 } });
+                case '/user/playlist': return Response.json({ code: 200, playlist: [{ id: 12, specialType: 5, userId: 8 }] });
+                case '/playlist/detail': return Response.json({
+                    code: 200, privileges: [{ id: 33, st: 0 }, { id: 47, st: -200 }],
+                    playlist: { tracks: [song(33), song(47), { id: 48, name: '\u2062' }], trackIds: [{ id: 33 }, { id: 44 }, { id: 47 }] },
+                });
+                case '/song/detail': return Response.json({ code: detailCode, songs: [song(44)] });
+                case '/playmode/intelligence/list':
+                    calls.push(url);
+                    return Response.json({ code: 200, data: [{ songInfo: song(50 + calls.length) }] });
+                default: throw new Error(`Unexpected call to ${url.pathname}`);
+            }
+        }));
+        const dispose = activate(Object.assign({}, fake.folium, { playback }) as never);
+        const station = () => capabilityOf(fake.defs[0], 'recommendations@1').getPersonalFm!({ station: 'heartbeat' });
+        expect(await station()).toMatchObject([{ id: '44' }, { id: '51' }]);
+        fmQueue = ['44', '51', '55'];
+        expect(await station()).toMatchObject([{ id: '52' }]);
+        // The first track was removed after it played. Still use the original
+        // liked seed, and advance the radio from the new tail.
+        fmQueue = ['51', '55', '52'];
+        current = { id: '51', source: 'netease' };
+        expect(await station()).toMatchObject([{ id: '53' }]);
+        fmQueue = [];
+        current = { id: '44', source: 'another-provider' };
+        expect(await station()).toMatchObject([{ id: '33' }, { id: '54' }]);
+        current = { id: '47', source: 'netease' };
+        expect(await station()).toMatchObject([{ id: '33' }, { id: '55' }]);
+        current = { id: '48', source: 'netease' };
+        detailCode = 502;
+        expect(await station()).toMatchObject([{ id: '33' }, { id: '56' }]);
+        detailCode = 301;
+        await expect(station()).rejects.toMatchObject({ code: 'auth-required' });
+        expect(calls.map(url => [url.searchParams.get('id'), url.searchParams.get('sid')])).toEqual([
+            ['44', '44'], ['55', '44'], ['52', '44'], ['33', '33'], ['33', '33'], ['33', '33'],
+        ]);
+        dispose();
+    });
+
     it('asks the main entry nothing to start, nor to say whether a song can play', async () => {
         vi.resetModules();
         const { default: activate } = await import('../../netease/client/index');
